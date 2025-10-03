@@ -16,8 +16,9 @@ Make sure the following tools are installed in your environment:
  - podman/docker
  - python
  - pipenv
- - make
+ - make (on macOS install/use: gmake)
  - curl
+ - git, git-lfs (for `*.vsix` files)
 
 ### Installation
 Clone this repository to your local machine:
@@ -76,8 +77,10 @@ uv sync --locked
 By completing configuration in previous section, you are able to run any tests that don't need to start a container using following command:
 
 ```
-uv run pytest
+make test
 ```
+
+Use `gmake test` if you're on macOS.
 
 ##### Container selftests
 
@@ -179,7 +182,11 @@ make  undeployX-${WORKBENCH_NAME}
 
 ## Contributing
 
-Whether you're fixing bugs, adding new notebooks, or improving documentation, your contributions are welcome. Please refer to our [Contribution Guidlines](CONTRIBUTING.md).
+Whether you're fixing bugs, adding new notebooks, or improving documentation, your contributions are welcome. Please refer to our [Contribution Guidelines](CONTRIBUTING.md).
+
+### For AI Agents
+
+If you're an AI agent working with this repository, please refer to our [Agents Guide](Agents.md) for comprehensive instructions on project structure, development workflows, and best practices.
 
 ## Acknowledgments
 

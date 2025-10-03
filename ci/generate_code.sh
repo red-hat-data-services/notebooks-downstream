@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
 set -Eeuxo pipefail
 
-bash scripts/sync-requirements-txt.sh
+python3 scripts/dockerfile_fragments.py
+bash scripts/sync-python-lockfiles.sh

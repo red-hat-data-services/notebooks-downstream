@@ -207,6 +207,7 @@ function _get_source_of_truth_filepath()
             ;;
     esac
 
+
     local filepath="${imagestream_directory}/${filename}"
 
     if ! [ -e "${filepath}" ]; then
@@ -321,19 +322,12 @@ function _test_datascience_notebook()
     _run_test "${jupyter_datascience_notebook_id}"
 }
 
-# Description:
-# 	"Orchestration" function computes necessary parameters and prepares the running notebook workload for papermill tests to be invoked
-#		- notebook_id is calculated based on the workload name and computed accelerator value
-#		- Appropriate "source of truth" file to be used in asserting package version is copied into the running pod
-#		- papermill is installed on the running pod
-#		- All relevant tests based on the notebook_id are invoked
-function _handle_test()
-{
+function _get_notebook_id() {
     local notebook_id=
 
     # Due to existing logic - cuda accelerator value needs to be treated as empty string
-    local accelerator_flavor="${accelerator_flavor}"
-    accelerator_flavor="${accelerator_flavor##'cuda'}"
+    local accelerator="${accelerator_flavor}"
+    accelerator="${accelerator_flavor##'cuda'}"
 
 
     case "${notebook_workload_name}" in
@@ -347,16 +341,30 @@ function _handle_test()
             notebook_id="${jupyter_trustyai_notebook_id}"
             ;;
         *${jupyter_tensorflow_notebook_id}-*)
-            notebook_id="${accelerator_flavor:+$accelerator_flavor/}${jupyter_tensorflow_notebook_id}"
+            notebook_id="${accelerator:+$accelerator/}${jupyter_tensorflow_notebook_id}"
             ;;
         *${jupyter_pytorch_notebook_id}-*)
-            notebook_id="${accelerator_flavor:+$accelerator_flavor/}${jupyter_pytorch_notebook_id}"
+            notebook_id="${accelerator:+$accelerator/}${jupyter_pytorch_notebook_id}"
             ;;
         *)
             printf '%s\n' "No matching condition found for ${notebook_workload_name}."
             exit 1
             ;;
     esac
+
+    echo "${notebook_id}"
+}
+
+# Description:
+# 	"Orchestration" function computes necessary parameters and prepares the running notebook workload for papermill tests to be invoked
+#		- notebook_id is calculated based on the workload name and computed accelerator value
+#		- Appropriate "source of truth" file to be used in asserting package version is copied into the running pod
+#		- papermill is installed on the running pod
+#		- All relevant tests based on the notebook_id are invoked
+function _handle_test()
+{
+    local notebook_id=
+    notebook_id=$(_get_notebook_id)
 
     _create_test_versions_source_of_truth "${notebook_id}"
 
@@ -381,7 +389,7 @@ jupyter_pytorch_notebook_id='pytorch'
 jupyter_tensorflow_notebook_id='tensorflow'
 
 notebook_name=$( _get_notebook_name "${test_target}" )
-python_flavor="python-${test_target//*-python-/}"
+python_flavor="python-${test_target//*-python-/}"  # <-- python-3.11
 os_flavor=$(_get_os_flavor "${test_target}")
 accelerator_flavor=$(_get_accelerator_flavor "${test_target}")
 
@@ -399,10 +407,15 @@ if ! [ -e "${yqbin}" ]; then
     exit 1
 fi
 
-printf '%s\n' "Waiting for ${notebook_name} workload to be ready.  This could take a few minutes..."
-_wait_for_workload "${notebook_name}"
+function main() {
+  printf '%s\n' "Waiting for ${notebook_name} workload to be ready.  This could take a few minutes..."
+  _wait_for_workload "${notebook_name}"
 
-notebook_workload_name=$("${kbin}" get pods -l app="${notebook_name}" -o jsonpath='{.items[0].metadata.name}')
+  notebook_workload_name=$("${kbin}" get pods -l app="${notebook_name}" -o jsonpath='{.items[0].metadata.name}')
 
-_handle_test
+  _handle_test
+}
 
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

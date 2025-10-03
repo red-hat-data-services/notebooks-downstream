@@ -19,8 +19,8 @@ endif
 .RECIPEPREFIX =
 
 IMAGE_REGISTRY   ?= quay.io/opendatahub/workbench-images
-RELEASE	 		 ?= 2025a
-RELEASE_PYTHON_VERSION	 ?= 3.11
+RELEASE	 		 ?= 2025b
+RELEASE_PYTHON_VERSION	 ?= 3.12
 # additional user-specified caching parameters for $(CONTAINER_ENGINE) build
 CONTAINER_BUILD_CACHE_ARGS ?= --no-cache
 # whether to push the images to a registry as they are built
@@ -67,11 +67,21 @@ endif
 #   ARG 2: Path of Dockerfile we want to build.
 define build_image
 	$(eval IMAGE_NAME := $(IMAGE_REGISTRY):$(1)-$(IMAGE_TAG))
-	$(eval BUILD_ARGS :=)
 
-	$(info # Building $(IMAGE_NAME) image...)
+	# Checks if there’s a build-args/*.conf matching the Dockerfile
+	$(eval BUILD_DIR := $(dir $(2)))
+	$(eval DOCKERFILE_NAME := $(notdir $(2)))
+	$(eval CONF_FILE := $(BUILD_DIR)build-args/$(shell echo $(DOCKERFILE_NAME) | cut -d. -f2).conf)
 
-	$(ROOT_DIR)/scripts/sandbox.py --dockerfile '$(2)' -- \
+	# if the conf file exists, transform it into --build-arg KEY=VALUE flags
+	$(eval BUILD_ARGS := $(shell \
+		if [ -f $(CONF_FILE) ]; then \
+			awk -F= '!/^#/ && NF {gsub(/^[ \t]+|[ \t]+$$/, "", $$1); gsub(/^[ \t]+|[ \t]+$$/, "", $$2); printf "--build-arg %s=%s ", $$1, $$2}' $(CONF_FILE); \
+		fi))
+
+	$(info # Building $(IMAGE_NAME) using $(DOCKERFILE_NAME) with $(CONF_FILE) and $(BUILD_ARGS)...)
+
+	$(ROOT_DIR)/scripts/sandbox.py --dockerfile '$(2)' --platform '$(BUILD_ARCH)' -- \
 		$(CONTAINER_ENGINE) build $(CONTAINER_BUILD_CACHE_ARGS) --platform=$(BUILD_ARCH) --label release=$(RELEASE) --tag $(IMAGE_NAME) --file '$(2)' $(BUILD_ARGS) {}\;
 endef
 
@@ -134,6 +144,10 @@ cuda-jupyter-tensorflow-ubi9-python-$(RELEASE_PYTHON_VERSION):
 cuda-jupyter-pytorch-ubi9-python-$(RELEASE_PYTHON_VERSION):
 	$(call image,$@,jupyter/pytorch/ubi9-python-$(RELEASE_PYTHON_VERSION)/Dockerfile.cuda)
 
+.PHONY: cuda-jupyter-pytorch-llmcompressor-ubi9-python-$(RELEASE_PYTHON_VERSION)
+cuda-jupyter-pytorch-llmcompressor-ubi9-python-$(RELEASE_PYTHON_VERSION):
+	$(call image,$@,jupyter/pytorch+llmcompressor/ubi9-python-$(RELEASE_PYTHON_VERSION)/Dockerfile.cuda)
+
 .PHONY: jupyter-trustyai-ubi9-python-$(RELEASE_PYTHON_VERSION)
 jupyter-trustyai-ubi9-python-$(RELEASE_PYTHON_VERSION):
 	$(call image,$@,jupyter/trustyai/ubi9-python-$(RELEASE_PYTHON_VERSION)/Dockerfile.cpu)
@@ -149,6 +163,10 @@ runtime-datascience-ubi9-python-$(RELEASE_PYTHON_VERSION):
 .PHONY: runtime-cuda-pytorch-ubi9-python-$(RELEASE_PYTHON_VERSION)
 runtime-cuda-pytorch-ubi9-python-$(RELEASE_PYTHON_VERSION):
 	$(call image,$@,runtimes/pytorch/ubi9-python-$(RELEASE_PYTHON_VERSION)/Dockerfile.cuda)
+
+.PHONY: runtime-cuda-pytorch-llmcompressor-ubi9-python-$(RELEASE_PYTHON_VERSION)
+runtime-cuda-pytorch-llmcompressor-ubi9-python-$(RELEASE_PYTHON_VERSION):
+	$(call image,$@,runtimes/pytorch+llmcompressor/ubi9-python-$(RELEASE_PYTHON_VERSION)/Dockerfile.cuda)
 
 .PHONY: runtime-cuda-tensorflow-ubi9-python-$(RELEASE_PYTHON_VERSION)
 runtime-cuda-tensorflow-ubi9-python-$(RELEASE_PYTHON_VERSION):
@@ -390,26 +408,12 @@ validate-rstudio-image: bin/kubectl
 
 # This recipe used mainly from the Pipfile.locks Renewal Action
 # Default Python version
-PYTHON_VERSION ?= 3.11
+PYTHON_VERSION ?= 3.12
 ROOT_DIR := $(shell pwd)
 ifeq ($(PYTHON_VERSION), 3.11)
 	BASE_DIRS := \
-	    jupyter/minimal/ubi9-python-$(PYTHON_VERSION) \
-		jupyter/datascience/ubi9-python-$(PYTHON_VERSION) \
-		jupyter/pytorch/ubi9-python-$(PYTHON_VERSION) \
-		jupyter/tensorflow/ubi9-python-$(PYTHON_VERSION) \
-		jupyter/trustyai/ubi9-python-$(PYTHON_VERSION) \
-		jupyter/rocm/tensorflow/ubi9-python-$(PYTHON_VERSION) \
-		jupyter/rocm/pytorch/ubi9-python-$(PYTHON_VERSION) \
-		codeserver/ubi9-python-$(PYTHON_VERSION) \
 		rstudio/rhel9-python-$(PYTHON_VERSION) \
-		rstudio/c9s-python-$(PYTHON_VERSION) \
-		runtimes/minimal/ubi9-python-$(PYTHON_VERSION) \
-		runtimes/datascience/ubi9-python-$(PYTHON_VERSION) \
-		runtimes/pytorch/ubi9-python-$(PYTHON_VERSION) \
-		runtimes/tensorflow/ubi9-python-$(PYTHON_VERSION) \
-		runtimes/rocm-tensorflow/ubi9-python-$(PYTHON_VERSION) \
-		runtimes/rocm-pytorch/ubi9-python-$(PYTHON_VERSION)
+		rstudio/c9s-python-$(PYTHON_VERSION)
 else ifeq ($(PYTHON_VERSION), 3.12)
 	BASE_DIRS := \
 	    jupyter/minimal/ubi9-python-$(PYTHON_VERSION) \
@@ -418,21 +422,23 @@ else ifeq ($(PYTHON_VERSION), 3.12)
 		jupyter/tensorflow/ubi9-python-$(PYTHON_VERSION) \
 		jupyter/trustyai/ubi9-python-$(PYTHON_VERSION) \
 		jupyter/rocm/pytorch/ubi9-python-$(PYTHON_VERSION) \
+		jupyter/pytorch+llmcompressor/ubi9-python-$(PYTHON_VERSION) \
 		codeserver/ubi9-python-$(PYTHON_VERSION) \
 		runtimes/minimal/ubi9-python-$(PYTHON_VERSION) \
 		runtimes/datascience/ubi9-python-$(PYTHON_VERSION) \
 		runtimes/pytorch/ubi9-python-$(PYTHON_VERSION) \
 		runtimes/tensorflow/ubi9-python-$(PYTHON_VERSION) \
-		runtimes/rocm-pytorch/ubi9-python-$(PYTHON_VERSION)
-		# runtimes/rocm-tensorflow/ubi9-python-$(PYTHON_VERSION)
-		# jupyter/rocm/tensorflow/ubi9-python-$(PYTHON_VERSION)
+		runtimes/rocm-pytorch/ubi9-python-$(PYTHON_VERSION) \
+		runtimes/pytorch+llmcompressor/ubi9-python-$(PYTHON_VERSION) \
+		runtimes/rocm-tensorflow/ubi9-python-$(PYTHON_VERSION) \
+		jupyter/rocm/tensorflow/ubi9-python-$(PYTHON_VERSION)
 		# rstudio/rhel9-python-$(PYTHON_VERSION)
 		# rstudio/c9s-python-$(PYTHON_VERSION)
 else
 	$(error Invalid Python version $(PYTHON_VERSION))
 endif
 
-# Default value is false, can be overiden
+# Default value is false, can be overridden
 # The below directories are not supported on tier-1
 INCLUDE_OPT_DIRS ?= false
 OPT_DIRS :=
@@ -452,12 +458,12 @@ refresh-pipfilelock-files:
 		echo "Processing directory: $$dir"
 		cd $(ROOT_DIR)
 		if [ -d "$$dir" ]; then
-			echo "Updating $(PYTHON_VERSION) Pipfile.lock in $$dir"
+			echo "Updating $(PYTHON_VERSION) uv.lock in $$dir"
 			cd $$dir
-			if [ -f "Pipfile" ]; then
-				pipenv lock || pipenv lock --verbose
+			if [ -f "pyproject.toml" ]; then
+				uv lock && rm uv.lock
 			else
-				echo "No Pipfile found in $$dir, skipping."
+				echo "No pyproject.toml found in $$dir, skipping."
 			fi
 		else
 			echo "Skipping $$dir as it does not exist"
@@ -466,7 +472,7 @@ refresh-pipfilelock-files:
 
 	echo "Regenerating requirements.txt files"
 	pushd $(ROOT_DIR)
-		bash $(ROOT_DIR)/scripts/sync-requirements-txt.sh
+		bash $(ROOT_DIR)/scripts/sync-python-lockfiles.sh
 	popd
 
 # This is only for the workflow action
@@ -479,26 +485,10 @@ scan-image-vulnerabilities:
 .PHONY: all-images
 ifeq ($(RELEASE_PYTHON_VERSION), 3.11)
 all-images: \
-	jupyter-minimal-ubi9-python-$(RELEASE_PYTHON_VERSION) \
-	jupyter-datascience-ubi9-python-$(RELEASE_PYTHON_VERSION) \
-	cuda-jupyter-minimal-ubi9-python-$(RELEASE_PYTHON_VERSION) \
-	cuda-jupyter-tensorflow-ubi9-python-$(RELEASE_PYTHON_VERSION) \
-	cuda-jupyter-pytorch-ubi9-python-$(RELEASE_PYTHON_VERSION) \
-	jupyter-trustyai-ubi9-python-$(RELEASE_PYTHON_VERSION) \
-	runtime-minimal-ubi9-python-$(RELEASE_PYTHON_VERSION) \
-	runtime-datascience-ubi9-python-$(RELEASE_PYTHON_VERSION) \
-	runtime-cuda-pytorch-ubi9-python-$(RELEASE_PYTHON_VERSION) \
-	runtime-cuda-tensorflow-ubi9-python-$(RELEASE_PYTHON_VERSION) \
-	codeserver-ubi9-python-$(RELEASE_PYTHON_VERSION) \
 	rstudio-c9s-python-$(RELEASE_PYTHON_VERSION) \
-	cuda-rstudio-c9s-python-$(RELEASE_PYTHON_VERSION) \
 	rstudio-rhel9-python-$(RELEASE_PYTHON_VERSION) \
-	cuda-rstudio-rhel9-python-$(RELEASE_PYTHON_VERSION) \
-	rocm-jupyter-minimal-ubi9-python-$(RELEASE_PYTHON_VERSION) \
-	rocm-jupyter-tensorflow-ubi9-python-$(RELEASE_PYTHON_VERSION) \
-	rocm-jupyter-pytorch-ubi9-python-$(RELEASE_PYTHON_VERSION) \
-	rocm-runtime-pytorch-ubi9-python-$(RELEASE_PYTHON_VERSION) \
-	rocm-runtime-tensorflow-ubi9-python-$(RELEASE_PYTHON_VERSION)
+	cuda-rstudio-c9s-python-$(RELEASE_PYTHON_VERSION) \
+	cuda-rstudio-rhel9-python-$(RELEASE_PYTHON_VERSION)
 else ifeq ($(RELEASE_PYTHON_VERSION), 3.12)
 all-images: \
 	jupyter-minimal-ubi9-python-$(RELEASE_PYTHON_VERSION) \
@@ -506,21 +496,23 @@ all-images: \
 	cuda-jupyter-minimal-ubi9-python-$(RELEASE_PYTHON_VERSION) \
 	cuda-jupyter-tensorflow-ubi9-python-$(RELEASE_PYTHON_VERSION) \
 	cuda-jupyter-pytorch-ubi9-python-$(RELEASE_PYTHON_VERSION) \
+	cuda-jupyter-pytorch-llmcompressor-ubi9-python-$(RELEASE_PYTHON_VERSION) \
  	codeserver-ubi9-python-$(RELEASE_PYTHON_VERSION) \
 	jupyter-trustyai-ubi9-python-$(RELEASE_PYTHON_VERSION) \
 	runtime-minimal-ubi9-python-$(RELEASE_PYTHON_VERSION) \
 	runtime-datascience-ubi9-python-$(RELEASE_PYTHON_VERSION) \
 	runtime-cuda-pytorch-ubi9-python-$(RELEASE_PYTHON_VERSION) \
 	runtime-cuda-tensorflow-ubi9-python-$(RELEASE_PYTHON_VERSION) \
+	runtime-cuda-pytorch-llmcompressor-ubi9-python-$(RELEASE_PYTHON_VERSION) \
 	rocm-jupyter-minimal-ubi9-python-$(RELEASE_PYTHON_VERSION) \
  	rocm-jupyter-pytorch-ubi9-python-$(RELEASE_PYTHON_VERSION) \
-	rocm-runtime-pytorch-ubi9-python-$(RELEASE_PYTHON_VERSION)
-# rocm-runtime-tensorflow-ubi9-python-$(RELEASE_PYTHON_VERSION)
+	rocm-runtime-pytorch-ubi9-python-$(RELEASE_PYTHON_VERSION) \
+	rocm-runtime-tensorflow-ubi9-python-$(RELEASE_PYTHON_VERSION) \
+	rocm-jupyter-tensorflow-ubi9-python-$(RELEASE_PYTHON_VERSION)
 # rstudio-c9s-python-$(RELEASE_PYTHON_VERSION)
 # cuda-rstudio-c9s-python-$(RELEASE_PYTHON_VERSION)
 # rstudio-rhel9-python-$(RELEASE_PYTHON_VERSION)
 # cuda-rstudio-rhel9-python-$(RELEASE_PYTHON_VERSION)
-# rocm-jupyter-tensorflow-ubi9-python-$(RELEASE_PYTHON_VERSION)
 
 else
 	$(error Invalid Python version $(RELEASE_PYTHON_VERSION))
@@ -530,3 +522,8 @@ endif
 .PHONY: print-release
 print-release:
 	@echo "$(RELEASE)"
+
+.PHONY: test
+test:
+	@echo "Running quick static tests"
+	uv run pytest -m 'not buildonlytest'

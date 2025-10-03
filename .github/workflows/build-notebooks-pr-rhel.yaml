@@ -17,6 +17,10 @@ permissions:
   contents: read
   packages: read
 
+concurrency:
+  group: ${{ format('build-notebooks-pr-rhel-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: true
+
 env:
   # language=json
   contributors: |
@@ -32,18 +36,23 @@ jobs:
     steps:
 
       - name: Check permissions and deny untrusted users (this must be done FIRST, for security, before we checkout)
-        if: ${{ !contains(fromJSON(env.contributors), github.actor) }}
+        if: |-
+          !(
+            github.event.repository.private == true ||
+            contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association) ||
+            contains(fromJSON(env.contributors), github.actor)
+          )
         run: |
           echo "GitHub user ${{ github.actor }} is not a registered project contributor, not allowed to run actions on RHEL!"
           exit 1
 
       # Here we are checking out the pull request, so that we can build from the new code
       # We can do this because we already checked that the submitting user is a contributor
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         if: ${{ github.event_name == 'pull_request_target' }}
         with:
           ref: "refs/pull/${{ github.event.number }}/merge"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         if: ${{ github.event_name != 'pull_request_target' }}
 
       - name: Determine targets to build based on changed files
